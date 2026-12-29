@@ -1,1 +1,1 @@
-export default { devIndicators: false, poweredByHeader: false };
+export default { output: "export", devIndicators: false, poweredByHeader: false };
