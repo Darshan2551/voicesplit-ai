@@ -29,34 +29,37 @@ def provider():
 GEMINI_MODELS = [
     model.strip()
     for model in os.getenv(
-        "GEMINI_MODEL", "gemini-3.5-flash,gemini-3.6-flash,gemini-3.1-flash-lite"
+        "GEMINI_MODEL", "gemini-3.1-flash-lite,gemini-3.6-flash,gemini-3.5-flash"
     ).split(",")
     if model.strip()
 ]
 
 
 def gemini(body):
-    """Try each configured model; busy or rate-limited models fall through."""
+    """Try each configured model; busy, failed or garbled answers fall through."""
     busy = False
     for model in GEMINI_MODELS:
-        try:
-            r = httpx.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                headers={"x-goog-api-key": gemini_key()},
-                json=body,
-                timeout=120,
-            )
-            if r.status_code in (429, 503):
-                busy = True
+        for _ in range(2):
+            try:
+                r = httpx.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                    headers={"x-goog-api-key": gemini_key()},
+                    json=body,
+                    timeout=120,
+                )
+                if r.status_code in (429, 503):
+                    busy = True
+                    break
+                r.raise_for_status()
+                out = r.json()
+                if out["candidates"][0]["content"]["parts"][0]["text"]:
+                    return out
+            except httpx.HTTPStatusError as e:
+                raise Problem(
+                    f"Gemini returned HTTP {e.response.status_code}. Check model access, quota and API key."
+                ) from None
+            except (ValueError, KeyError, IndexError, TypeError, httpx.HTTPError):
                 continue
-            r.raise_for_status()
-            return r.json()
-        except httpx.HTTPStatusError as e:
-            raise Problem(
-                f"Gemini returned HTTP {e.response.status_code}. Check model access, quota and API key."
-            ) from None
-        except (ValueError, httpx.HTTPError):
-            raise Problem("Could not read a response from Gemini. Retry the operation.") from None
     raise Problem(
         "Gemini is busy right now. Try again in a minute."
         if busy
