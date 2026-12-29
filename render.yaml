@@ -2,6 +2,7 @@ services:
   - type: web
     name: voicesplit-api
     runtime: docker
+    plan: free
     rootDir: backend
     dockerfilePath: ./Dockerfile
     healthCheckPath: /config
@@ -9,6 +10,6 @@ services:
       - key: SARVAM_API_KEY
         sync: false
       - key: FRONTEND_ORIGIN
-        sync: false
+        value: https://voicesplit-studio.thoshan.workers.dev
       - key: STUDIO_KEY
         generateValue: true
