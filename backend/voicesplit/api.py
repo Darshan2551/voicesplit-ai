@@ -123,7 +123,11 @@ async def lifespan(app):
 app = FastAPI(title="VoiceSplit AI", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[os.getenv("FRONTEND_ORIGIN", "http://localhost:3000").rstrip("/")],
+    allow_origins=[
+        origin.strip().rstrip("/")
+        for origin in os.getenv("FRONTEND_ORIGIN", "http://localhost:3000").split(",")
+        if origin.strip()
+    ],
     allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Authorization", "Content-Type", "X-Studio-Key"],
 )

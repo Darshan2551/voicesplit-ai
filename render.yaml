@@ -12,6 +12,6 @@ services:
       - key: SARVAM_API_KEY
         value: ""
       - key: FRONTEND_ORIGIN
-        value: https://voicesplit-studio.thoshan.workers.dev
+        value: https://voicesplit-studio.thoshan.workers.dev,https://voicesplit-ai.lingadevaru.net
       - key: STUDIO_KEY
         generateValue: true
