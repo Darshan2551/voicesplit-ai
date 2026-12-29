@@ -1,4 +1,4 @@
-"""Explicitly opt in with a private local path. This uses real Sarvam credits."""
+"""Explicitly opt in with a private local path. This uses real provider credits."""
 
 import os
 import unittest
@@ -17,7 +17,7 @@ class LiveTest(unittest.TestCase):
         path = Path(os.environ["VOICESPLIT_TEST_AUDIO"])
         with TestClient(app) as client, path.open("rb") as audio:
             config = client.get("/config").json()
-            self.assertTrue(config["configured"], "Set SARVAM_API_KEY first")
+            self.assertTrue(config["configured"], "Configure a provider key first")
             response = client.post(
                 "/sessions",
                 headers={"X-Studio-Key": os.getenv("STUDIO_KEY", "")},
@@ -45,6 +45,10 @@ class LiveTest(unittest.TestCase):
                 rows = result()["rows"]
                 self.assertTrue(
                     all(r["reason"] and len(r["actions"]) == 3 for r in rows)
+                )
+                self.assertFalse(
+                    any(r["review_required"] for r in rows),
+                    "Live classification required manual review. Check validation counts.",
                 )
                 edits = {
                     "actions": [r["actions"] for r in rows],

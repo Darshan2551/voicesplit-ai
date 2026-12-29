@@ -11,6 +11,7 @@ export type Row = {
   end: number;
   text: string;
   gap: boolean;
+  review_required?: boolean;
   category?: string;
   sensitivity?: string;
   reason?: string;

@@ -165,3 +165,26 @@
     gap: 10px;
   }
 }
+
+.review {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 12px 15px;
+  gap: 10px;
+  background: #fff0d9;
+  color: #793a11;
+  border-radius: 10px;
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+.review > div {
+  flex: 1 1 280px;
+}
+.review button {
+  border: 1px solid #d39a66;
+  background: #fffbf4;
+  border-radius: 8px;
+  padding: 7px 10px;
+}

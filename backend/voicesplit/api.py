@@ -29,6 +29,7 @@ class Session:
     checks: dict = field(default_factory=dict)
     rows: list = field(default_factory=list)
     labels: list = field(default_factory=list)
+    decisions: dict = field(default_factory=dict)
     plan: Plan | None = None
     outputs: list = field(default_factory=list)
     cancelled: bool = False
@@ -57,9 +58,15 @@ class Session:
 
     def detect(self, plan):
         self.clear_outputs()
+        # A completed analysis can be explicitly rerun. Resume a failed or
+        # partially classified run only for the exact same instruction and rules.
+        if self.plan != plan or (
+            self.labels and not any(row["review_required"] for row in self.labels)
+        ):
+            self.decisions.clear()
         self.labels = []
         self.plan = plan
-        self.labels = analyze(self.rows, plan, self.update)
+        self.labels = analyze(self.rows, plan, self.update, cache=self.decisions)
 
     def build(self, edits):
         self.clear_outputs()
@@ -80,6 +87,13 @@ class Session:
                 )
             except Problem as e:
                 warnings = [f"Verification incomplete. {e}"]
+            if any(
+                row["review_required"] and actions[i] == "keep"
+                for row, actions in zip(self.labels, edits.actions, strict=True)
+            ):
+                warnings.append(
+                    "This version keeps speech without a valid AI decision. Listen before sharing."
+                )
             self.outputs.append(
                 {"name": audience.name, "warnings": warnings, "index": i}
             )

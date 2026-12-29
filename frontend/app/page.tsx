@@ -471,7 +471,14 @@ export default function Studio() {
       });
       const state = await poll(id);
       if (state.error) throw Error(state.error);
-      setRows(state.rows);
+      // On a partial retry of the same plan, keep local edits to resolved rows.
+      const resuming = !exporting && ready && rows.some(r => r.review_required);
+      setRows(resuming ? state.rows.map((row, i) => {
+        const previous = rows[i];
+        return previous?.id === row.id && !previous.review_required && !row.review_required
+          ? { ...row, actions: previous.actions, reason: previous.reason }
+          : row;
+      }) : state.rows);
       setOutputs(state.outputs);
       choose(0);
       requestAnimationFrame(() =>
@@ -733,7 +740,9 @@ export default function Studio() {
                 }
                 onClick={() => run()}
               >
-                {ready ? "Analyze again" : "Analyze recording"}
+                {ready && rows.some(r => r.review_required)
+                  ? "Retry unresolved phrases"
+                  : ready ? "Analyze again" : "Analyze recording"}
                 <ArrowRight />
               </button>
             </div>
@@ -803,7 +812,11 @@ export default function Studio() {
                   </button>
                   <div className="min-w-0">
                     <div className="tags">
-                      {r.category} · {r.sensitivity} sensitivity
+                      {r.review_required ? (
+                        <span className="text-amber-800">Manual review required</span>
+                      ) : (
+                        <>{r.category} · {r.sensitivity} sensitivity</>
+                      )}
                     </div>
                     <strong>{r.text || "Untranscribed interval"}</strong>
                     <input

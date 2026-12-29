@@ -74,20 +74,28 @@ Open [localhost:3000](http://localhost:3000). The API defaults to [localhost:800
 
 The brief's written internal policy and its example disagree on salaries. This implementation uses the written policy in §5.2. Toggle **Salary → Internal Team** to match the example. The customer financial rule covers all financial discussion, including margins. Explicitly public deadlines and announcements can be classified as public information.
 
-The model can propose additional redactions based on your instruction. The server enforces every removal in the policy table. Explicit manual overrides win, even when they expose protected speech. Reanalyzing replaces manual decisions. Keep the original and review each export before sending it anywhere.
+The model can propose additional redactions based on your instruction. The server enforces every removal in the policy table. Explicit manual overrides win, even when they expose protected speech. A fresh analysis replaces manual decisions. When retrying only unresolved phrases, the studio preserves your edits to resolved phrases. Keep the original and review each export before sending it anywhere.
+
+### When a phrase needs manual review
+
+The studio checks up to eight phrases at a time. It matches replies by the original IDs, keeps valid decisions, and retries only missing, duplicated or invalid decisions once. If a reply is unreadable, all phrases in that request are retried. A retry can use additional credits.
+
+If any phrases remain unresolved, the studio applies your selected redaction mode to them for every audience. Use **Next review** to inspect flagged phrases. Choose **Keep** only after listening. An export that keeps unclassified speech carries a warning even if the automated check finds no matches.
+
+**Retry unresolved phrases** requests only outstanding decisions while the session, audience rules and instruction stay the same. It replaces manual changes on those outstanding phrases. API, quota or connectivity failures still surface as errors. Retrying the same plan after an interruption reuses validated results in that session. Validation warnings in server logs contain counts, provider and issue types. They exclude raw replies, instructions and transcripts.
 
 ## How it works
 
 - **Audio** — FFmpeg decodes speech to 48 kHz mono 16-bit PCM. The player and editor use the same sample clock. Edits use sample-based trim and concat. Kept samples match the normalized source. Muting and the 880 Hz tone preserve duration. A completely cut file becomes one second of silence so it stays playable.
 - **Transcription** — [Saaras v4](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/how-to/word-level-timestamps) runs in code-mixed mode with automatic language detection and word timing. NumPy finds low-energy boundaries for REST requests under 30 seconds. Each part is resampled to 16 kHz for recognition. Chunk boundaries can split speech. Check them carefully.
 - **Timing** — Invalid, missing or overlapping word timestamps stop processing. Pauses, punctuation and a seven-second target group words into phrases. Short gaps are split between neighbours. Gaps of two seconds or more appear as separate proposed redactions for review.
-- **Decisions** — [Sarvam 105B](https://docs.sarvam.ai/api/token-factory/chat-completions) classifies up to 24 phrases at once. The backend checks the IDs, decision counts, categories and reasons. The model cannot change timestamps.
+- **Decisions** — The configured provider ([Sarvam 105B](https://docs.sarvam.ai/api/token-factory/chat-completions) or Gemini) receives a JSON schema with the expected phrase and audience counts. The backend checks the IDs, decision counts, categories and reasons. The model cannot change timestamps.
 - **Verification** — Exported audio goes through Saaras again. The server looks for normalized copies of removed phrases and numbers, including Indian-script digits, and asks Sarvam 105B to assess possible leaks. Unclear, silent or failed checks trigger manual review. Downloads remain available with those warnings. A lack of matches is no guarantee of privacy.
 - **Interface** — Next.js, TypeScript, Tailwind CSS, Framer Motion and WaveSurfer.js. The browser polls FastAPI for stage progress. Original and edited audio can be played in turn.
 
 ## Privacy, cost and limitations
 
-Only process recordings you have permission to send to Sarvam. Audio, transcript text, instructions and rules leave the local environment during analysis and verification. Deleting a session clears the application's working copies and in-memory caches. It cannot remove downloaded files or control the provider's retention.
+Only process recordings you have permission to send to the configured provider. Setting `GEMINI_API_KEY` selects Gemini for transcription, decisions and verification, even when both keys are present. Leave it empty for Sarvam. Audio, transcript text, instructions and rules leave the local environment during analysis and verification. Deleting a session clears the application's working copies and in-memory caches. It cannot remove downloaded files or control the provider's retention.
 
 Session access uses a random bearer token held in the page. Refreshing loses access. Idle sessions expire after 30 minutes, checked once per minute. Files live in private temporary directories. Graceful shutdown cleans them up. A hard crash can leave temporary files on disk. Use ephemeral storage and a single API worker. The API limits concurrent sessions to six and is intended for a small controlled demo.
 
@@ -101,9 +109,9 @@ From an activated backend environment, run the local suite.
 python -m unittest discover -s tests -v
 ```
 
-The offline tests use deterministic audio signals and real FFmpeg operations. They check exact samples, three audience exports, overrides, input formats, long recordings, missing timing, invalid policies, Unicode matching and session deletion. They do not simulate AI service replies.
+The offline tests use deterministic audio signals and real FFmpeg operations. They check exact samples, three audience exports, overrides, input formats, long recordings, missing timing, invalid policies, Unicode matching and session deletion. Separate protocol tests use isolated test responses to check partial failures, retries and private logging. They never make paid API calls.
 
-To exercise the full API, use a short, consented recording **after** the listening check. This opt-in test calls Sarvam, builds three files, changes a decision, rebuilds and checks for verification errors. It consumes credits and deletes its session. Review the actual speech separately in the studio.
+To exercise the full API, use a short, consented recording **after** the listening check. This opt-in test calls the configured provider, builds three files, changes a decision, rebuilds and checks for verification errors. It consumes credits and deletes its session. Review the actual speech separately in the studio.
 
 ```bash
 VOICESPLIT_TEST_AUDIO=/absolute/path/to/clip.wav python -m unittest discover -s tests -p test_live.py -v

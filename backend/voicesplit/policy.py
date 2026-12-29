@@ -1,13 +1,19 @@
 """Keep timestamp authority local. The model only labels existing IDs."""
 
+import logging
 import re
 import unicodedata
+from collections import Counter
 from typing import Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from .audio import RATE, Problem
-from .speech import chat, display, phrases, transcribe
+from .speech import InvalidReply, chat, display, phrases, provider, transcribe
+
+log = logging.getLogger(__name__)
+BATCH_SIZE = 8
+MAX_ATTEMPTS = 2
 
 Category = Literal[
     "personal contact",
@@ -71,8 +77,26 @@ class Label(Strict):
     remove: list[bool]
 
 
-class Decisions(Strict):
-    segments: list[Label]
+def decision_schema(size: int, count: int) -> dict:
+    """Inline the item schema so both providers can enforce the same shape."""
+    item = Label.model_json_schema()
+    fields = item["properties"]
+    # Enforce string lengths in Pydantic. Provider support for these varies.
+    fields["reason"] = {"type": "string"}
+    fields["remove"].update(minItems=count, maxItems=count)
+    return {
+        "type": "object",
+        "properties": {
+            "segments": {
+                "type": "array",
+                "items": item,
+                "minItems": size,
+                "maxItems": size,
+            }
+        },
+        "required": ["segments"],
+        "additionalProperties": False,
+    }
 
 
 class Review(Strict):
@@ -91,6 +115,8 @@ Use the instruction only for redaction. Return JSON with key segments, an ordere
 For every input segment return exactly id (integer), category (one of the given categories),
 sensitivity (low, medium, high), reason (one short plain English explanation including
 any audience-specific instruction), remove (array of booleans in audience order).
+Copy each original integer id exactly once. IDs may skip numbers or start above zero.
+Never renumber them. Use exactly one true or false per audience, in the supplied order.
 True means redact. Apply each audience's rules and any additional redactions the user
 asks for. A keep rule permits keeping unless instruction demands removal. Never weaken
 a remove rule. Use public information only for explicitly public facts or announcements,
@@ -127,38 +153,100 @@ def timeline(words, total):
 
 
 def validate_labels(data, batch, count):
-    try:
-        labels = Decisions.model_validate(data).segments
-        if [item.id for item in labels] != [r["id"] for r in batch] or any(
-            len(item.remove) != count for item in labels
-        ):
-            raise ValueError
-        return labels
-    except (ValidationError, ValueError):
-        raise Problem(
-            "Incomplete or invalid AI decisions. Retry analysis before exporting."
-        ) from None
+    """Match by ID, never by output position. Discard both copies of duplicate IDs."""
+    expected = {row["id"] for row in batch}
+    errors = Counter()
+    valid = {}
+    seen = set()
+    if not isinstance(data, dict) or not isinstance(data.get("segments"), list):
+        errors["invalid_envelope"] += 1
+        return valid, errors
+    for raw in data["segments"]:
+        key = raw.get("id") if isinstance(raw, dict) else None
+        if type(key) is not int or key not in expected:
+            errors["unknown_id"] += 1
+            continue
+        if key in seen:
+            valid.pop(key, None)
+            errors["duplicate_id"] += 1
+            continue
+        seen.add(key)
+        try:
+            label = Label.model_validate(raw)
+        except ValidationError as exc:
+            # Never log input, validation messages, or user-controlled field names.
+            for error in exc.errors(
+                include_input=False, include_url=False, include_context=False
+            ):
+                field = error["loc"][0] if error["loc"] else None
+                errors[
+                    field if field in Label.model_fields else "unexpected_field"
+                ] += 1
+            continue
+        if len(label.remove) != count:
+            errors["audience_count"] += 1
+            continue
+        valid[key] = label
+    if missing := expected - seen:
+        errors["missing_id"] += len(missing)
+    return valid, errors
 
 
-def analyze(rows, plan, progress):
-    speech = [display(r) for r in rows if not r["gap"]]
-    labels = {}
-    for i in range(0, len(speech), 24):
-        batch = speech[i : i + 24]
-        progress(f"Classifying phrases {i + 1}–{i + len(batch)} of {len(speech)}")
-        data = chat(
-            DETECT, {**plan.model_dump(), "categories": CATEGORIES, "segments": batch}
-        )
-        for label in validate_labels(data, batch, len(plan.audiences)):
-            labels[label.id] = label
+def analyze(rows, plan, progress, *, cache=None):
+    labels = cache if cache is not None else {}
+    speech = [display(r) for r in rows if not r["gap"] and r["id"] not in labels]
+    count = len(plan.audiences)
+    for i in range(0, len(speech), BATCH_SIZE):
+        pending = speech[i : i + BATCH_SIZE]
+        for attempt in range(MAX_ATTEMPTS):
+            if attempt:
+                progress(f"Retrying {len(pending)} unresolved phrase(s)")
+            else:
+                progress(
+                    f"Classifying phrases {i + 1}–{i + len(pending)} of {len(speech)}"
+                )
+            try:
+                data = chat(
+                    DETECT,
+                    {
+                        **plan.model_dump(),
+                        "categories": CATEGORIES,
+                        "segments": pending,
+                    },
+                    schema=decision_schema(len(pending), count),
+                    name="audience_decisions",
+                )
+            except InvalidReply:
+                accepted, errors = {}, {"unreadable_json": 1}
+            else:
+                accepted, errors = validate_labels(data, pending, count)
+            labels.update(accepted)
+            if errors:
+                log.warning(
+                    "Decision validation provider=%s batch=%d attempt=%d requested=%d accepted=%d issues=%s",
+                    provider(),
+                    i // BATCH_SIZE + 1,
+                    attempt + 1,
+                    len(pending),
+                    len(accepted),
+                    dict(errors),
+                )
+            pending = [r for r in pending if r["id"] not in labels]
+            if not pending:
+                break
     out = []
     for row in rows:
-        if row["gap"]:
+        unresolved = not row["gap"] and row["id"] not in labels
+        if row["gap"] or unresolved:
             label = Label(
                 id=row["id"],
                 category="other",
                 sensitivity="high",
-                reason="No timed speech here. Listen before keeping this interval.",
+                reason=(
+                    "AI decision unavailable after retry. Listen and review each audience before keeping this phrase."
+                    if unresolved
+                    else "No timed speech here. Listen before keeping this interval."
+                ),
                 remove=[True] * len(plan.audiences),
             )
         else:
@@ -170,7 +258,12 @@ def analyze(rows, plan, progress):
             for i, a in enumerate(plan.audiences)
         ]
         out.append(
-            {**display(row), **label.model_dump(exclude={"remove"}), "actions": actions}
+            {
+                **display(row),
+                **label.model_dump(exclude={"remove"}),
+                "actions": actions,
+                "review_required": unresolved,
+            }
         )
     return out
 
@@ -232,6 +325,8 @@ def verify(path, cache, plan, rows, edits, index, progress):
                         "removed": removed,
                         "transcript": transcript,
                     },
+                    schema=Review.model_json_schema(),
+                    name="privacy_review",
                 )
             )
             warnings.extend(report.concerns)

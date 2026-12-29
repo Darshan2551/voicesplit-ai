@@ -152,8 +152,9 @@ class ValidationTests(unittest.TestCase):
             Plan(
                 instruction="Remove contacts", audiences=[DEFAULTS[0]] * 2, mode="mute"
             )
-        with self.assertRaises(Problem):
-            validate_labels({"segments": []}, [{"id": 0}], 3)
+        accepted, errors = validate_labels({"segments": []}, [{"id": 0}], 3)
+        self.assertEqual(accepted, {})
+        self.assertEqual(errors["missing_id"], 1)
 
     def test_unicode_scan(self):
         self.assertTrue(literal_matches(["₹ ೧೨,೩೪೫"], "12345"))
@@ -179,7 +180,7 @@ class ValidationTests(unittest.TestCase):
 
     def test_missing_key(self):
         with (
-            patch.dict(os.environ, {"SARVAM_API_KEY": "", "STUDIO_KEY": ""}),
+            patch.dict(os.environ, {"SARVAM_API_KEY": "", "GEMINI_API_KEY": "", "STUDIO_KEY": ""}),
             TestClient(app) as client,
         ):
             r = client.post("/sessions", files={"file": ("clip.wav", b"RIFF")})

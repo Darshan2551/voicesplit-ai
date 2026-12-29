@@ -67,11 +67,15 @@ def gemini(body):
     )
 
 
+class InvalidReply(Problem):
+    """The model replied, but its output could not be parsed as JSON."""
+
+
 def gemini_json(out):
     try:
         return json.loads(out["candidates"][0]["content"]["parts"][0]["text"])
     except (TypeError, KeyError, IndexError, ValueError):
-        raise Problem("Gemini returned an unreadable answer. Retry the operation.") from None
+        raise InvalidReply("Gemini returned an unreadable answer. Retry the operation.") from None
 
 
 TRANSCRIBE = """Transcribe this audio clip exactly as spoken, in Kannada, Hindi, English or a
@@ -256,7 +260,7 @@ def display(group):
     }
 
 
-def chat(prompt, payload):
+def chat(prompt, payload, *, schema, name):
     if provider() == "gemini":
         out = gemini(
             {
@@ -269,6 +273,7 @@ def chat(prompt, payload):
                 ],
                 "generationConfig": {
                     "responseMimeType": "application/json",
+                    "responseJsonSchema": schema,
                     "temperature": 0,
                     "thinkingConfig": {"thinkingBudget": 0},
                 },
@@ -279,7 +284,10 @@ def chat(prompt, payload):
         "v2/chat/completions",
         json={
             "model": "sarvam-105b",
-            "response_format": {"type": "json_object"},
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": name, "strict": True, "schema": schema},
+            },
             "messages": [
                 {"role": "system", "content": prompt},
                 {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
@@ -289,6 +297,6 @@ def chat(prompt, payload):
     try:
         return json.loads(body["choices"][0]["message"]["content"])
     except (TypeError, KeyError, IndexError, ValueError):
-        raise Problem(
+        raise InvalidReply(
             "Sarvam returned an unreadable decision. Retry the analysis."
         ) from None

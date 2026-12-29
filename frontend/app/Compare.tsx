@@ -34,12 +34,17 @@ export function Compare({
   edit,
   disabled,
 }: Props) {
-  const [at, focus] = useState(() => Math.max(0, rows.findIndex(different)));
+  const pending = rows.filter((r) => r.review_required);
+  const [at, focus] = useState(() =>
+    pending.length
+      ? rows.indexOf(pending[0])
+      : Math.max(0, rows.findIndex(different)),
+  );
   const current = Math.min(at, rows.length - 1);
   const row = rows[current];
-  const next = [...rows.slice(current + 1), ...rows.slice(0, current)].find(
-    different,
-  );
+  const following = [...rows.slice(current + 1), ...rows.slice(0, current)];
+  const next = following.find(different);
+  const nextReview = following.find((r) => r.review_required);
   const total = rows[rows.length - 1].end;
   function change(i: number, action: Action) {
     select(i);
@@ -67,6 +72,26 @@ export function Compare({
         Select a track to hear its mix or tap a section to compare the same
         phrase across audiences.
       </p>
+      {pending.length > 0 && (
+        <div role="status" className={styles.review}>
+          <div>
+            <strong>
+              {pending.length}{" "}
+              {pending.length === 1 ? "phrase needs" : "phrases need"} manual
+              review
+            </strong>
+            <div>
+              AI decisions were incomplete after retry. These phrases default to
+              redaction for everyone. Listen before choosing Keep.
+            </div>
+          </div>
+          {nextReview && (
+            <button onClick={() => focus(rows.indexOf(nextReview))}>
+              Next review <ChevronRight />
+            </button>
+          )}
+        </div>
+      )}
       {audiences.map((person, i) => {
         const seconds = duration(rows, i);
         return (
@@ -179,8 +204,10 @@ export function Compare({
       </div>
       <div className={styles.quote} aria-live="polite">
         <small>
-          {clock(row.start)} – {clock(row.end)} · {row.category} ·{" "}
-          {row.sensitivity} sensitivity
+          {clock(row.start)} – {clock(row.end)} ·{" "}
+          {row.review_required
+            ? "Manual review required"
+            : row.category + " · " + row.sensitivity + " sensitivity"}
         </small>
         <div>{row.text || "Untranscribed interval"}</div>
       </div>
