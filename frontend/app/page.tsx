@@ -15,6 +15,8 @@ import {
   ShieldCheck,
   Users,
   Upload,
+  Mic,
+  Square,
   Globe,
   BriefcaseBusiness,
   Info,
@@ -243,6 +245,50 @@ function Policies({
     </div>
   );
 }
+async function toWav(blob: Blob) {
+  const ctx = new AudioContext();
+  let decoded: AudioBuffer;
+  try {
+    decoded = await ctx.decodeAudioData(await blob.arrayBuffer());
+  } finally {
+    await ctx.close();
+  }
+  const rate = 16000;
+  const off = new OfflineAudioContext(
+    1,
+    Math.max(1, Math.ceil(decoded.duration * rate)),
+    rate,
+  );
+  const source = off.createBufferSource();
+  source.buffer = decoded;
+  source.connect(off.destination);
+  source.start();
+  const pcm = (await off.startRendering()).getChannelData(0);
+  const view = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+  const text = (at: number, value: string) => {
+    for (let i = 0; i < value.length; i++) view.setUint8(at + i, value.charCodeAt(i));
+  };
+  text(0, "RIFF");
+  view.setUint32(4, 36 + pcm.length * 2, true);
+  text(8, "WAVE");
+  text(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  text(36, "data");
+  view.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) {
+    const sample = Math.max(-1, Math.min(1, pcm[i]));
+    view.setInt16(44 + i * 2, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+  }
+  return new File([view.buffer], `recording-${Date.now()}.wav`, {
+    type: "audio/wav",
+  });
+}
 export default function Studio() {
   const [people, setPeople] = useState<Audience[]>([]),
     [instruction, setInstruction] = useState(""),
@@ -253,6 +299,11 @@ export default function Studio() {
   const [file, setFile] = useState<File>(),
     [source, setSource] = useState<Blob>(),
     [token, setToken] = useState("");
+  const [recording, setRecording] = useState(false),
+    [seconds, setSeconds] = useState(0);
+  const recorder = useRef<MediaRecorder | undefined>(undefined),
+    timer = useRef<number>(0),
+    stream = useRef<MediaStream | undefined>(undefined);
   const [busy, stage] = useState(""),
     [error, fail] = useState(""),
     [message, progress] = useState(""),
@@ -299,6 +350,57 @@ export default function Studio() {
     fail("");
     setFile(f);
   }
+  async function startRecording() {
+    if (token || busy || recording) return;
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      fail("This browser cannot record audio. Upload a file instead.");
+      return;
+    }
+    try {
+      const media = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.current = media;
+      const chunks: Blob[] = [];
+      const rec = new MediaRecorder(media);
+      rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+      rec.onstop = async () => {
+        media.getTracks().forEach((t) => t.stop());
+        try {
+          pick(await toWav(new Blob(chunks, { type: rec.mimeType || "audio/webm" })));
+        } catch {
+          fail("Could not prepare the recording. Try again.");
+        }
+      };
+      recorder.current = rec;
+      fail("");
+      setSeconds(0);
+      setRecording(true);
+      rec.start();
+      timer.current = window.setInterval(() => setSeconds((s) => s + 1), 1000);
+    } catch {
+      fail("Microphone access was blocked. Allow the microphone and try again.");
+    }
+  }
+  function stopRecording() {
+    if (timer.current) {
+      clearInterval(timer.current);
+      timer.current = 0;
+    }
+    setRecording(false);
+    if (recorder.current && recorder.current.state !== "inactive")
+      recorder.current.stop();
+  }
+  useEffect(() => {
+    if (recording && seconds >= 900) stopRecording();
+  }, [recording, seconds]);
+  useEffect(
+    () => () => {
+      if (timer.current) clearInterval(timer.current);
+      if (recorder.current && recorder.current.state !== "inactive")
+        recorder.current.stop();
+      stream.current?.getTracks().forEach((t) => t.stop());
+    },
+    [],
+  );
   function invalidate() {
     setRows(rows.map((r) => ({ ...r, actions: undefined })));
     setOutputs([]);
@@ -425,7 +527,7 @@ export default function Studio() {
       <dialog ref={help}>
         <h2>Before you share</h2>
         <p>
-          1. Upload a recording you have permission to process. Saaras
+          1. Upload or record audio you have permission to process. Saaras
           transcribes it and Sarvam 105B suggests edits.
         </p>
         <p>
@@ -473,28 +575,56 @@ export default function Studio() {
                   onChange={(e) => pick(e.target.files?.[0])}
                 />
                 {!file ? (
-                  <button
-                    className={"drop " + (drag ? "drag" : "")}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      dragging(true);
-                    }}
-                    onDragLeave={() => dragging(false)}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      dragging(false);
-                      pick(e.dataTransfer.files[0]);
-                    }}
-                    onClick={() => input.current?.click()}
-                  >
-                    <span className="icon">
-                      <Upload />
-                    </span>
-                    <b>
-                      Drop audio here or <u>browse files</u>
-                    </b>
-                    <small>MP3, WAV or M4A · 64 MiB · 15 min max</small>
-                  </button>
+                  <>
+                    <button
+                      className={"drop " + (drag ? "drag" : "")}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        dragging(true);
+                      }}
+                      onDragLeave={() => dragging(false)}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        dragging(false);
+                        pick(e.dataTransfer.files[0]);
+                      }}
+                      onClick={() => input.current?.click()}
+                    >
+                      <span className="icon">
+                        <Upload />
+                      </span>
+                      <b>
+                        Drop audio here or <u>browse files</u>
+                      </b>
+                      <small>MP3, WAV or M4A · 64 MiB · 15 min max</small>
+                    </button>
+                    <div className="record">
+                      {recording ? (
+                        <button
+                          className="rec live"
+                          onClick={stopRecording}
+                          aria-live="polite"
+                        >
+                          <Square />
+                          Stop recording
+                        </button>
+                      ) : (
+                        <button
+                          className="rec"
+                          onClick={startRecording}
+                          disabled={!!token || !!busy}
+                        >
+                          <Mic />
+                          Record audio
+                        </button>
+                      )}
+                      <small>
+                        {recording
+                          ? clock(seconds) + " · recording, 15 min max"
+                          : "Or record with your microphone"}
+                      </small>
+                    </div>
+                  </>
                 ) : (
                   <div className="file flex-1">
                     <div className="flex justify-between items-center mb-3">
