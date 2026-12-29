@@ -487,3 +487,32 @@ footer {
     font-size: 13px;
   }
 }
+.record {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+.record small {
+  color: var(--sub);
+}
+.rec {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1.5px solid #d7d5f5;
+  border-radius: 12px;
+  padding: 10px 16px;
+  background: #fff;
+  color: var(--accent);
+  font-weight: 600;
+}
+.rec:hover {
+  background: #eeecff;
+}
+.rec.live {
+  background: #fdecec;
+  border-color: #f3b5b5;
+  color: #b42318;
+}
