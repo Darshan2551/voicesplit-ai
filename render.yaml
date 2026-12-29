@@ -2,13 +2,16 @@ services:
   - type: web
     name: voicesplit-api
     runtime: docker
+    plan: free
     rootDir: backend
     dockerfilePath: ./Dockerfile
     healthCheckPath: /config
     envVars:
+      - key: GEMINI_API_KEY
+        sync: false
       - key: SARVAM_API_KEY
-        sync: false
+        value: ""
       - key: FRONTEND_ORIGIN
-        sync: false
+        value: https://voicesplit-studio.thoshan.workers.dev
       - key: STUDIO_KEY
         generateValue: true

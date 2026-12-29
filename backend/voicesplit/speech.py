@@ -1,3 +1,4 @@
+import base64
 import json
 import math
 import os
@@ -12,10 +13,119 @@ from .audio import RATE, Problem, chunks
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 
+def gemini_key():
+    return os.getenv("GEMINI_API_KEY", "").strip()
+
+
+def provider():
+    """Gemini is used for local testing; Sarvam when its key is set."""
+    if gemini_key():
+        return "gemini"
+    if os.getenv("SARVAM_API_KEY", "").strip():
+        return "sarvam"
+    return ""
+
+
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+
+
+def gemini(body):
+    try:
+        r = httpx.post(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
+            headers={"x-goog-api-key": gemini_key()},
+            json=body,
+            timeout=120,
+        )
+        r.raise_for_status()
+        return r.json()
+    except httpx.HTTPStatusError as e:
+        raise Problem(
+            f"Gemini returned HTTP {e.response.status_code}. Check model access, quota and API key."
+        ) from None
+    except (ValueError, httpx.HTTPError):
+        raise Problem("Could not read a response from Gemini. Retry the operation.") from None
+
+
+def gemini_json(out):
+    try:
+        return json.loads(out["candidates"][0]["content"]["parts"][0]["text"])
+    except (TypeError, KeyError, IndexError, ValueError):
+        raise Problem("Gemini returned an unreadable answer. Retry the operation.") from None
+
+
+TRANSCRIBE = """Transcribe this audio clip exactly as spoken, in Kannada, Hindi, English or a
+mix of them. Do not translate, summarise or correct the speech. Return JSON with key
+words: every spoken word in order, each with text, start and end in seconds measured from
+the beginning of this clip. Times must increase, never overlap and stay inside the clip.
+Split on word boundaries; keep numbers as spoken."""
+
+WORD_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "words": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "text": {"type": "STRING"},
+                    "start": {"type": "NUMBER"},
+                    "end": {"type": "NUMBER"},
+                },
+                "required": ["text", "start", "end"],
+            },
+        }
+    },
+    "required": ["words"],
+}
+
+
+def gemini_transcribe(data, seconds):
+    out = gemini(
+        {
+            "contents": [
+                {
+                    "role": "user",
+                    "parts": [
+                        {
+                            "inline_data": {
+                                "mime_type": "audio/wav",
+                                "data": base64.b64encode(data).decode(),
+                            }
+                        },
+                        {"text": TRANSCRIBE},
+                    ],
+                }
+            ],
+            "generationConfig": {
+                "responseMimeType": "application/json",
+                "responseSchema": WORD_SCHEMA,
+                "temperature": 0,
+                "thinkingConfig": {"thinkingBudget": 0},
+            },
+        }
+    )
+    raw = gemini_json(out).get("words") or []
+    words = []
+    previous = 0.0
+    for item in raw:
+        try:
+            text = str(item["text"]).strip()
+            start = max(float(item["start"]), previous)
+            end = min(max(float(item["end"]), start), seconds)
+        except (TypeError, ValueError, KeyError):
+            continue
+        if not text or end <= start:
+            continue
+        words.append({"text": text, "start": start, "end": end})
+        previous = end
+    return {"transcript": " ".join(w["text"] for w in words), "words": words}
+
+
 def request(path, **kwargs):
     key = os.getenv("SARVAM_API_KEY", "").strip()
     if not key:
-        raise Problem("Set SARVAM_API_KEY in backend/.env and restart the server.")
+        raise Problem("Set SARVAM_API_KEY or GEMINI_API_KEY in backend/.env and restart the server.")
     try:
         r = httpx.post(
             "https://api.sarvam.ai/" + path,
@@ -80,16 +190,19 @@ def transcribe(path, cache, progress=lambda message: None):
         progress(f"Transcribing part {i + 1} at {offset / RATE:.1f}s")
         digest = sha256(data).digest()
         if digest not in cache:
-            response = request(
-                "speech-to-text",
-                files={"file": ("part.wav", data, "audio/wav")},
-                data={
-                    "model": "saaras:v4",
-                    "mode": "codemix",
-                    "language_code": "unknown",
-                    "timestamp_granularity": "word",
-                },
-            )
+            if provider() == "gemini":
+                response = gemini_transcribe(data, (limit - offset) / RATE)
+            else:
+                response = request(
+                    "speech-to-text",
+                    files={"file": ("part.wav", data, "audio/wav")},
+                    data={
+                        "model": "saaras:v4",
+                        "mode": "codemix",
+                        "language_code": "unknown",
+                        "timestamp_granularity": "word",
+                    },
+                )
             timed_words(response, 0, limit - offset)
             cache[digest] = response
         part = timed_words(cache[digest], offset, limit)
@@ -124,6 +237,24 @@ def display(group):
 
 
 def chat(prompt, payload):
+    if provider() == "gemini":
+        out = gemini(
+            {
+                "systemInstruction": {"parts": [{"text": prompt}]},
+                "contents": [
+                    {
+                        "role": "user",
+                        "parts": [{"text": json.dumps(payload, ensure_ascii=False)}],
+                    }
+                ],
+                "generationConfig": {
+                    "responseMimeType": "application/json",
+                    "temperature": 0,
+                    "thinkingConfig": {"thinkingBudget": 0},
+                },
+            }
+        )
+        return gemini_json(out)
     body = request(
         "v2/chat/completions",
         json={
