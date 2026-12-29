@@ -1,0 +1,167 @@
+.panel {
+  background: #202143;
+  color: white;
+  border: 1px solid #2d3156;
+  border-radius: 18px;
+  margin-bottom: 20px;
+  padding: 20px 22px;
+  min-width: 0;
+}
+.panel p,
+.panel small {
+  color: #c5c8df;
+  font-size: 13px;
+}
+.panel p {
+  margin: 6px 0 16px;
+}
+.top,
+.legend,
+.top strong,
+.controls,
+.legend span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.top {
+  justify-content: space-between;
+  font-size: 17px;
+}
+.top svg {
+  color: #bdbbff;
+}
+.legend {
+  gap: 14px;
+  font-size: 12px;
+}
+.legend span {
+  gap: 5px;
+}
+.legend i {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+}
+.track {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr) 95px;
+  gap: 13px;
+  align-items: center;
+  margin: 5px 0;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+}
+.track[data-active="true"] {
+  background: #353762;
+  border-color: #8683df;
+}
+.track button.name {
+  flex-direction: column;
+  align-items: start;
+  gap: 1px;
+  min-width: 0;
+  text-align: left;
+}
+.name b {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.track select {
+  background: #202143;
+  border: 1px solid #77799c;
+  font-size: 14px;
+  max-width: 100%;
+}
+.strip {
+  display: flex;
+  position: relative;
+  height: 30px;
+}
+.strip button {
+  display: block;
+  min-width: 0;
+  flex-shrink: 0;
+  border-radius: 3px;
+  box-shadow: inset -1px 0 #20214380;
+  opacity: 0.72;
+}
+.track[data-active="true"] .strip button,
+.strip button:hover {
+  opacity: 1;
+}
+.strip button:hover {
+  filter: brightness(1.2);
+}
+.strip span {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  border: 2px solid white;
+  border-radius: 5px;
+  box-shadow: 0 0 0 1px #20214375;
+  pointer-events: none;
+  min-width: 3px;
+}
+.controls {
+  margin: 16px 0 10px;
+  gap: 8px;
+  font-size: 13px;
+}
+.controls button {
+  background: #393a61;
+  border-radius: 7px;
+  min-height: 32px;
+  padding: 5px;
+}
+.controls .jump {
+  padding: 5px 11px;
+  margin-left: auto;
+  gap: 7px;
+}
+.controls button:enabled:hover,
+.name:hover {
+  color: #78ead2;
+}
+.panel button:focus-visible,
+.panel select:focus-visible {
+  outline: 2px solid white;
+}
+.quote {
+  border-left: 2px solid #aaa5ff;
+  padding-left: 12px;
+  overflow-wrap: anywhere;
+}
+.quote small {
+  display: block;
+  margin-bottom: 4px;
+}
+@media (max-width: 700px) {
+  .panel {
+    padding: 14px 10px;
+    margin-inline: -6px;
+  }
+  .track {
+    grid-template-columns: minmax(0, 1fr) 80px;
+    gap: 10px;
+    padding: 9px;
+  }
+  .strip {
+    grid-row: 2;
+    grid-column: 1/-1;
+    height: 24px;
+  }
+  .controls .jump {
+    margin: 0;
+  }
+  .top {
+    gap: 8px;
+  }
+  .legend {
+    gap: 10px;
+  }
+}

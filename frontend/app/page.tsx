@@ -33,6 +33,7 @@ import {
   clock,
 } from "./studio";
 import Wave from "./Wave";
+import { Compare, Draft } from "./Compare";
 
 function Illustration() {
   return (
@@ -763,27 +764,15 @@ export default function Studio() {
                 <ArrowRight />
               </button>
             </div>
-            <div className="flex gap-2 flex-wrap mb-5">
-              {active.map((a, i) => (
-                <button
-                  className="secondary"
-                  aria-pressed={i === index}
-                  onClick={() => {
-                    choose(i);
-                    listen(undefined);
-                  }}
-                  key={i}
-                >
-                  {a.name} ·{" "}
-                  {rows.filter((r) => r.actions?.[i] !== "keep").length} flagged
-                </button>
-              ))}
-            </div>
-            <div
-              className={
-                "grid gap-4 " + (outputs.length ? "md:grid-cols-2" : "")
-              }
-            >
+            <Compare
+              rows={rows}
+              audiences={active}
+              index={index}
+              disabled={!!busy}
+              select={(i) => { choose(i); listen(undefined); }}
+              edit={edit}
+            />
+            <div className="grid gap-4 md:grid-cols-2">
               <div>
                 <Wave
                   name="Original recording"
@@ -796,13 +785,14 @@ export default function Studio() {
                   Coral marks show proposed redactions for {active[index].name}.
                 </small>
               </div>
-              {outputs[index] && (
+              {outputs[index] ? (
                 <Export key={index} entry={outputs[index]} token={token} />
-              )}
+              ) : source && !busy ? (
+                <Draft key={index} source={source} rows={rows} index={index} name={active[index].name} />
+              ) : null}
             </div>
             <p className="mt-6">
-              Play each phrase to check its boundaries. Changing an edit clears
-              previous downloads.
+              Reviewing {active[index].name}. Play the original phrases to check their boundaries. Changing an edit clears previous downloads.
             </p>
             <fieldset disabled={!!busy} className="segments">
               {rows.map((r, i) => (
