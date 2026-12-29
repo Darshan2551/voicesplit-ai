@@ -26,25 +26,42 @@ def provider():
     return ""
 
 
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_MODELS = [
+    model.strip()
+    for model in os.getenv(
+        "GEMINI_MODEL", "gemini-3.5-flash,gemini-3.6-flash,gemini-3.1-flash-lite"
+    ).split(",")
+    if model.strip()
+]
 
 
 def gemini(body):
-    try:
-        r = httpx.post(
-            f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
-            headers={"x-goog-api-key": gemini_key()},
-            json=body,
-            timeout=120,
-        )
-        r.raise_for_status()
-        return r.json()
-    except httpx.HTTPStatusError as e:
-        raise Problem(
-            f"Gemini returned HTTP {e.response.status_code}. Check model access, quota and API key."
-        ) from None
-    except (ValueError, httpx.HTTPError):
-        raise Problem("Could not read a response from Gemini. Retry the operation.") from None
+    """Try each configured model; busy or rate-limited models fall through."""
+    busy = False
+    for model in GEMINI_MODELS:
+        try:
+            r = httpx.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                headers={"x-goog-api-key": gemini_key()},
+                json=body,
+                timeout=120,
+            )
+            if r.status_code in (429, 503):
+                busy = True
+                continue
+            r.raise_for_status()
+            return r.json()
+        except httpx.HTTPStatusError as e:
+            raise Problem(
+                f"Gemini returned HTTP {e.response.status_code}. Check model access, quota and API key."
+            ) from None
+        except (ValueError, httpx.HTTPError):
+            raise Problem("Could not read a response from Gemini. Retry the operation.") from None
+    raise Problem(
+        "Gemini is busy right now. Try again in a minute."
+        if busy
+        else "No Gemini model is configured."
+    )
 
 
 def gemini_json(out):

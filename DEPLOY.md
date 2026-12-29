@@ -24,4 +24,4 @@ npx wrangler deploy
 
 ## Providers
 
-`GEMINI_API_KEY` switches transcription and classification to Gemini (`gemini-2.5-flash`, word timings requested in the response schema). Word timings from Gemini are approximate, so listen to every export. Without it the app uses Sarvam Saaras and Sarvam 105B as before.
+`GEMINI_API_KEY` switches transcription and classification to Gemini (`gemini-3.5-flash`, word timings requested in the response schema). Word timings from Gemini are approximate, so listen to every export. Without it the app uses Sarvam Saaras and Sarvam 105B as before.
