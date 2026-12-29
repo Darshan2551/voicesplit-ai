@@ -1,0 +1,5 @@
+*
+!requirements.txt
+!voicesplit/
+!voicesplit/*.py
+voicesplit/__pycache__/

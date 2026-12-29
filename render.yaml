@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: voicesplit-api
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /config
+    envVars:
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: FRONTEND_ORIGIN
+        sync: false
+      - key: STUDIO_KEY
+        generateValue: true

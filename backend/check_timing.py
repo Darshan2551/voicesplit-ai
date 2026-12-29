@@ -5,7 +5,7 @@ from html import escape
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from voicesplit.audio import Problem, RATE, ffmpeg, frames, normalize
+from voicesplit.audio import RATE, Problem, ffmpeg, frames, normalize
 from voicesplit.speech import display, phrases, transcribe
 
 

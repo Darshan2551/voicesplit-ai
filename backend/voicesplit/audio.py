@@ -1,5 +1,6 @@
 """One exact sample clock for analysis, listening checks and export."""
 
+import io
 import json
 import subprocess
 import wave
@@ -88,7 +89,7 @@ def chunks(path):
                     data[25 * RATE :].astype(float).reshape(-1, window) ** 2, axis=1
                 )
                 data = data[: 25 * RATE + int(energy.argmin()) * window + window // 2]
-            compressed = ffmpeg(
+            pcm = ffmpeg(
                 "-f",
                 "s16le",
                 "-ar",
@@ -100,11 +101,17 @@ def chunks(path):
                 "-ar",
                 "16000",
                 "-f",
-                "wav",
+                "s16le",
                 "pipe:1",
                 input_data=data.tobytes(),
             )
-            yield start, start + len(data), compressed
+            # FFmpeg cannot finalize a WAV size on a pipe. Write a seekable header
+            # so the speech API sees a valid duration even for the final chunk.
+            buf = io.BytesIO()
+            with wave.open(buf, "wb") as part:
+                part.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+                part.writeframes(pcm)
+            yield start, start + len(data), buf.getvalue()
             start += len(data)
 
 
@@ -131,9 +138,8 @@ def render(source, output, spans):
         filters.append(f"{spec},asetpts=PTS-STARTPTS[a{len(filters)}]")
     if pos != frames(source):
         raise Problem("Edit plan does not cover the recording.")
-    if (
-        not filters
-    ):  # A fully cut recording has no decodable audio. Return 1s of silence.
+    # A fully cut recording has no decodable audio. Return 1s of silence.
+    if not filters:
         expected = RATE
         filters.append(f"anullsrc=r={RATE}:cl=mono,atrim=end_sample={RATE}[a0]")
     concat = (
