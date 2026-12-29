@@ -7,8 +7,10 @@ services:
     dockerfilePath: ./Dockerfile
     healthCheckPath: /config
     envVars:
-      - key: SARVAM_API_KEY
+      - key: GEMINI_API_KEY
         sync: false
+      - key: SARVAM_API_KEY
+        value: ""
       - key: FRONTEND_ORIGIN
         value: https://voicesplit-studio.thoshan.workers.dev
       - key: STUDIO_KEY

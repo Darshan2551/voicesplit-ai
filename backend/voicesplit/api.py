@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from .audio import MAX_BYTES, Problem, frames, normalize, render
 from .policy import DEFAULTS, Edits, Plan, analyze, spans, timeline, verify
-from .speech import display, transcribe
+from .speech import display, provider, transcribe
 
 
 @dataclass
@@ -189,7 +189,7 @@ def start(s, tasks, stage, operation, *args):
 async def config():
     return {
         "audiences": DEFAULTS,
-        "configured": bool(os.getenv("SARVAM_API_KEY", "").strip()),
+        "configured": bool(provider()),
         "locked": bool(os.getenv("STUDIO_KEY")),
     }
 
@@ -202,9 +202,10 @@ async def create(
         os.getenv("STUDIO_KEY", "").encode(), x_studio_key.encode()
     ):
         raise HTTPException(403, "Check your studio access key.")
-    if not os.getenv("SARVAM_API_KEY", "").strip():
+    if not provider():
         raise HTTPException(
-            503, "Set SARVAM_API_KEY in backend/.env and restart the server."
+            503,
+            "Set GEMINI_API_KEY or SARVAM_API_KEY in backend/.env and restart the server.",
         )
     if Path(file.filename or "").suffix.lower() not in (".wav", ".mp3", ".m4a"):
         raise HTTPException(415, "Upload a WAV, MP3 or M4A.")
